@@ -5,8 +5,9 @@
  *
  * Envío de comprobantes y remitos por correo electrónico.
  *
- *  - Sale con la función mail() del hosting. El dominio autoriza a ese servidor en su
- *    registro SPF, así que el mensaje llega como enviado por la empresa.
+ *  - Con `correo.smtp` en config.php sale por el relay SMTP de Google Workspace
+ *    (smtp-relay.gmail.com, firmado con el DKIM del dominio). Sin esa sección, con la
+ *    función mail() del hosting.
  *  - El remitente es la casilla de la empresa de quien lo envía, con el nombre de la
  *    empresa a la vista; config.php puede fijar otra (`correo.remitente`). Las respuestas
  *    van a quien lo envió (Reply-To), que además puede recibir una copia.
@@ -21,6 +22,8 @@
  */
 
 declare(strict_types=1);
+
+require_once __DIR__ . '/smtp.php';
 
 /** Destinatarios por envío y tamaño máximo del PDF adjunto. */
 const CORREO_MAX_DESTINATARIOS = 5;
@@ -203,6 +206,25 @@ function correo_enviar(array $config, array $para, array $copia, string $respond
         $eml = 'To: ' . implode(', ', $para) . "\r\nSubject: " . $asuntoMime . "\r\n" . implode("\r\n", $cabeceras) . "\r\n\r\n" . $mensaje;
 
         return file_put_contents(rtrim($carpeta, '/\\') . '/' . date('Ymd-His') . '-' . bin2hex(random_bytes(4)) . '.eml', $eml) !== false;
+    }
+
+    // Con `correo.smtp` configurado sale por el relay SMTP de Google Workspace (firma DKIM del dominio).
+    $smtp = is_array($config['correo']['smtp'] ?? null) ? $config['correo']['smtp'] : [];
+    if (($smtp['usuario'] ?? '') !== '' && ($smtp['clave'] ?? '') !== '') {
+        $dominio = substr($cfg['remitente'], (int) strrpos($cfg['remitente'], '@') + 1);
+        $completo = array_merge(
+            ['To: ' . implode(', ', $para), 'Subject: ' . $asuntoMime, 'Date: ' . date(DATE_RFC2822), 'Message-ID: <' . bin2hex(random_bytes(16)) . '@' . $dominio . '>'],
+            $cabeceras
+        );
+        try {
+            smtp_enviar_mensaje($smtp, $cfg['remitente'], array_merge($para, $copia), implode("\r\n", $completo) . "\r\n\r\n" . $mensaje);
+
+            return true;
+        } catch (Throwable $e) {
+            error_log('[correo] no se pudo enviar por SMTP: ' . $e->getMessage() . ' (código ' . $e->getCode() . ')');
+
+            return false;
+        }
     }
 
     // -f fija el remitente del sobre (Return-Path), que es lo que valida el SPF.

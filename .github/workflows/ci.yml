@@ -68,6 +68,7 @@ jobs:
           node --test test/unitarias/calculos.test.js
           php test/unitarias/importes.test.php
           php test/unitarias/ithub.test.php
+          php test/unitarias/correo.test.php
 
   # El hosting puede tener PHP 8.2: la sintaxis y las unitarias del servidor se prueban también ahí.
   php82:
@@ -86,6 +87,7 @@ jobs:
           find app/api test -name '*.php' -print0 | xargs -0 -n1 php -l
           php test/unitarias/importes.test.php
           php test/unitarias/ithub.test.php
+          php test/unitarias/correo.test.php
 
   pruebas:
     name: Batería completa (API e interfaz)

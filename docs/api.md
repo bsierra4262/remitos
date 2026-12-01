@@ -239,7 +239,7 @@ Campos para la emisión: `conceptoTipo` (1 productos, 2 servicios, 3 ambos), `se
 - `para`: hasta 5 direcciones separadas por coma; una inválida responde `422`. Las respuestas van a quien lo envía (`Reply-To`) y `copia: true` le manda una copia.
 - `pdf`: el PDF descargado desde la aplicación, en base64, hasta 3 MB (`413`); un archivo que no es PDF responde `422`.
 - Máximo de 40 envíos por hora por usuario (`429`). Cada envío queda en la auditoría.
-- Sale con `mail()` del hosting desde la casilla de `config.php` (`correo.remitente`, en producción soporte@intellihelp.tech), con el nombre de la empresa como remitente (el dominio autoriza al hosting en su registro SPF). Sin esa casilla, sale desde la de quien lo envía. Las respuestas van a quien lo envió. Si el servidor de correo no acepta el mensaje, responde `502`.
+- Sale desde la casilla de `config.php` (`correo.remitente`, en producción soporte@intellihelp.tech) con el nombre de la empresa como remitente. Con `correo.smtp` configurado se entrega por el relay SMTP de Google Workspace (`smtp-relay.gmail.com:587`, STARTTLS y usuario con clave de aplicación), así que el mensaje va firmado con el DKIM del dominio; sin esa sección, con `mail()` del hosting (el dominio autoriza al hosting en su registro SPF). Sin esa casilla, sale desde la de quien lo envía. Las respuestas van a quien lo envió. Si el servidor de correo no acepta el mensaje, responde `502`.
 
 ## Ajustes
 
