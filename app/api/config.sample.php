@@ -58,12 +58,21 @@ return [
     //     'client_secret' => 'ith_...',                 // NUNCA en git
     // ],
 
-    // Envío de comprobantes y remitos por correo (función mail() del hosting). El remitente
-    // tiene que ser una casilla que exista en el dominio: recibe los rebotes y las respuestas.
-    // Vacío, el mensaje sale desde la casilla de quien lo envía. Siempre con el nombre de la empresa.
+    // Envío de comprobantes y remitos por correo. El remitente tiene que ser una casilla que
+    // exista en el dominio: recibe los rebotes y las respuestas. Vacío, el mensaje sale desde la
+    // casilla de quien lo envía. Siempre con el nombre de la empresa.
+    // `smtp`: relay SMTP de Google Workspace (Admin → Gmail → Enrutamiento → Servicio de relay
+    // SMTP, con «Solo las direcciones de mis dominios», autenticación SMTP y TLS obligatorios).
+    // Usuario = una cuenta del dominio con clave de aplicación. Sin `smtp`, sale con mail().
     'correo' => [
         'remitente' => 'soporte@intellihelp.tech',
         'empresa' => 'INTELLIHELP S.A.',
+        // 'smtp' => [
+        //     'host' => 'smtp-relay.gmail.com',
+        //     'puerto' => 587,
+        //     'usuario' => 'ithos@intellihelp.tech',
+        //     'clave' => '',                              // clave de aplicación: NUNCA en git
+        // ],
     ],
 
     // IP de los proxies inversos de confianza. Solo desde estas IP se acepta la cabecera
