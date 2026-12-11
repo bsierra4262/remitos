@@ -226,5 +226,28 @@ verificar(
     'Factura de Crédito con vencimiento del pago, CBU y transferencia'
 );
 
+// FECompConsultar: se leen los datos propios del comprobante, no los del asociado
+// (que repite CbteFch y PtoVta), con sus alícuotas; sin CAE no hay comprobante.
+$consulta = arca_xml('<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body>'
+    . '<FECompConsultarResponse xmlns="http://ar.gov.afip.dif.FEV1/"><FECompConsultarResult><ResultGet>'
+    . '<Concepto>1</Concepto><DocTipo>80</DocTipo><DocNro>30546689979</DocNro><CbteDesde>2</CbteDesde><CbteHasta>2</CbteHasta>'
+    . '<CbteFch>20261211</CbteFch><ImpTotal>12100</ImpTotal><ImpTotConc>0</ImpTotConc><ImpNeto>10000</ImpNeto><ImpOpEx>0</ImpOpEx>'
+    . '<ImpTrib>0</ImpTrib><ImpIVA>2100</ImpIVA><MonId>PES</MonId><MonCotiz>1</MonCotiz>'
+    . '<CbtesAsoc><CbteAsoc><Tipo>1</Tipo><PtoVta>3</PtoVta><Nro>4</Nro><Cuit>30711409757</Cuit><CbteFch>20261201</CbteFch></CbteAsoc></CbtesAsoc>'
+    . '<Iva><AlicIva><Id>5</Id><BaseImp>10000</BaseImp><Importe>2100</Importe></AlicIva></Iva>'
+    . '<Resultado>A</Resultado><CodAutorizacion>86501158120973</CodAutorizacion><EmisionTipo>CAE</EmisionTipo>'
+    . '<FchVto>20261221</FchVto><FchProceso>20261211150000</FchProceso><PtoVta>3</PtoVta><CbteTipo>3</CbteTipo>'
+    . '</ResultGet></FECompConsultarResult></FECompConsultarResponse></soap:Body></soap:Envelope>');
+$leido = arca_comprobante_desde_xml($consulta);
+verificar($leido !== null && $leido['numero'] === 2 && $leido['fecha'] === '20261211' && $leido['total'] === 1210000
+    && $leido['iva'] === 210000 && $leido['cae'] === '86501158120973' && $leido['vencimiento'] === '20261221'
+    && $leido['asociados'] === [['Tipo' => '1', 'PtoVta' => '3', 'Nro' => '4']]
+    && $leido['alicuotas'] === [['Id' => '5', 'BaseImp' => '10000', 'Importe' => '2100']], 'FECompConsultar leído sin mezclar el asociado');
+verificar(
+    arca_comprobante_desde_xml(arca_xml('<a xmlns="http://ar.gov.afip.dif.FEV1/"><ResultGet><CbteDesde>9</CbteDesde></ResultGet></a>')) === null,
+    'FECompConsultar sin CAE: no hay comprobante'
+);
+verificar(count(ARCA_TIPOS_CONSULTA) === 12 && isset(ARCA_TIPOS_CONSULTA[201], ARCA_TIPOS_CONSULTA[8]), 'tipos consultables en ARCA');
+
 echo $fallas === 0 ? "Pruebas unitarias del servidor: los $total casos pasaron\n" : "$fallas de $total casos fallaron\n";
 exit($fallas === 0 ? 0 : 1);

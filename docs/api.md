@@ -272,14 +272,14 @@ Remitos, comprobantes y clientes en JSON, para la copia descargable de la aplica
 | `POST talonarios.php` `{id, activa}` | Activar o desactivar | admin |
 | `DELETE talonarios.php?id={id}` | Elimina un talonario cargado por error y nunca usado. Uno que ya autorizó remitos es respaldo de esos comprobantes: se desactiva (`409`) | admin |
 
-**Constatación (WSCDC).** ARCA no ofrece un servicio para pedir el C.A.I., pero sí para constatarlo. Al dar de alta un talonario, el servidor llama a `ComprobanteConstatar` en modo `CAI` con el primer y el último número del rango, el CUIT del emisor (`CuitEmisor`; la consulta se autentica con el CUIT del certificado, sin delegación), el punto de venta, el tipo y la fecha del día, usando el certificado de **producción** (los C.A.I. reales solo existen ahí) con el servicio `wscdc` asociado. La respuesta incluye `verificacion.estado`:
+**Constatación (WSCDC).** ARCA no ofrece un servicio para pedir el C.A.I., pero sí para constatarlo. Al dar de alta un talonario, el servidor llama a `ComprobanteConstatar` en modo `CAI` con el primer y el último número del rango, el CUIT del emisor (`CuitEmisor`; la consulta se autentica con el CUIT del certificado, sin delegación), el punto de venta, el tipo y la fecha del día, en el **ambiente configurado** (Configuración → Conexión con ARCA) y con su certificado. En testing se constata contra homologación; los C.A.I. reales de la imprenta solo existen en producción, así que ahí ARCA puede no reconocerlos. La respuesta incluye `verificacion.estado`:
 
 | `estado` | Resultado |
 |---|---|
 | `verificado` | ARCA lo aprobó; el talonario queda con `verificado_arca` |
-| `rechazado` | `422` con los mensajes de ARCA: no se carga |
+| `rechazado` | En producción, `422` con los mensajes de ARCA: no se carga. En testing, `409` con `puede_cargar_sin_verificar`: con `"sin_verificar": true` se carga marcado «sin constatar» para probar |
 | `error` | ARCA no respondió o el certificado no tiene `wscdc`: `502` con `puede_cargar_sin_verificar`; con `"sin_verificar": true` se carga marcado «sin constatar» |
-| `sin_credenciales` | No hay certificado de producción: se carga marcado «sin constatar» |
+| `sin_credenciales` | No hay certificado vigente del ambiente configurado: se carga marcado «sin constatar» |
 
 **Autorizar.** Exige `remito_id`: cada número se asigna a un remito concreto y nunca se consumen números sueltos. Responde `422` con `faltan` si el remito no tiene los datos del Anexo V, y `409` con `"vencido": true` si el C.A.I. está vencido a la fecha de emisión: un comprobante con C.A.I. vencido no es válido, así que no hay forma de forzarlo.
 
@@ -289,6 +289,7 @@ Remitos, comprobantes y clientes en JSON, para la copia descargable de la aplica
 |---|---|---|
 | `GET arca.php` | Datos públicos del certificado de cada ambiente (titular, CUIT, vigencia, huella) | `leer` |
 | `POST arca.php` `{accion: "cargar", ambiente, certificado, clave, frase?}` | Valida el par y lo guarda cifrado. Solo por HTTPS; con sesión exige la identidad confirmada con Google | admin |
+| `POST arca.php` `{accion: "consultar", ambiente, tipo, pv?, cantidad?, hasta?}` | Comprobantes registrados en ARCA: `FECompUltimoAutorizado` y, desde `hasta` (o el último) hacia atrás, `FECompConsultar` de cada número (hasta 20 por consulta). Devuelve `ultimo`, `desde`, `hasta` y `comprobantes` con `arca` (fecha, receptor, neto, IVA, total, alícuotas, asociados, CAE, vencimiento; `null` si ARCA no lo tiene) y `sistema` (el comprobante del sistema con ese número, o `null`). Tipos: 1, 2, 3, 6, 7, 8 y 201 a 203, 206 a 208 | `leer` |
 | `POST arca.php` `{accion: "probar", ambiente}` | Verifica los servidores de WSFEv1, obtiene el ticket de WSAA y consulta en nombre del emisor los puntos de venta habilitados (`puntos_venta`, y `aviso` si el configurado no está entre ellos). Devuelve `cuit` (emisor), `cuit_certificado` (titular del certificado: el emisor o su representante), `ticket_vence` y `servicios` (estado de wsfe, wscdc y wsfecred: los que falten se informan con el paso exacto para habilitarlos en ARCA) | `crear` |
 | `POST arca.php` `{accion: "quitar", ambiente}` | Elimina el certificado, la clave y los tickets del ambiente (con sesión, con la identidad confirmada con Google) | admin |
 | `DELETE arca.php?ambiente={ambiente}` | Ídem, solo con la clave maestra (integraciones) | admin |

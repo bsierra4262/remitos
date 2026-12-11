@@ -99,7 +99,7 @@ Diseño tomado de los comprobantes que emite ARCA: banda de ejemplar, letra y c�
 
 ### Conexión con ARCA
 
-El certificado y la clave privada se cargan una vez por ambiente, como archivo o pegando su texto. El servidor valida que se correspondan y los guarda cifrados; la pantalla solo muestra titular, CUIT, vigencia y huella. «Probar conexión» lista los puntos de venta habilitados y, si al certificado le falta un servicio de ARCA, una ventana indica cuál y cómo activarlo.
+El certificado y la clave privada se cargan una vez por ambiente, como archivo o pegando su texto. El servidor valida que se correspondan y los guarda cifrados; la pantalla solo muestra titular, CUIT, vigencia y huella. «Probar conexión» lista los puntos de venta habilitados y, si al certificado le falta un servicio de ARCA, una ventana indica cuál y cómo activarlo. «Comprobantes en ARCA» muestra lo que ARCA tiene registrado para un tipo y punto de venta (último número autorizado y cada comprobante con su CAE, importes y receptor), consultado a su web service: es la forma de ver lo emitido en testing, que «Mis Comprobantes» de ARCA no muestra.
 
 <table>
   <tr>
@@ -107,8 +107,8 @@ El certificado y la clave privada se cargan una vez por ambiente, como archivo o
     <td width="50%"><b>Carga del certificado (archivo o texto)</b><br><img src="docs/imagenes/capturas/carga-certificado.png" alt="Carga del certificado"></td>
   </tr>
   <tr>
+    <td width="50%"><b>Comprobantes registrados en ARCA</b><br><img src="docs/imagenes/capturas/comprobantes-en-arca.png" alt="Comprobantes en ARCA"></td>
     <td width="50%"><b>Aviso de servicio de ARCA sin activar</b><br><img src="docs/imagenes/capturas/aviso-servicio-arca.png" alt="Servicio de ARCA sin activar"></td>
-    <td width="50%"></td>
   </tr>
 </table>
 

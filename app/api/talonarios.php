@@ -107,37 +107,47 @@ function talonario_public(array $t): array
  */
 function talonario_constatar(PDO $pdo, array $config, int $pointOfSale, int $type, int $from, int $to, string $cai): array
 {
-    $credential = arca_credentials_status($pdo, 'produccion');
+    // Se constata en el ambiente configurado: en testing (homologación) con el certificado
+    // de prueba, en producción con el real. Los C.A.I. de la imprenta solo existen en
+    // producción, así que en testing ARCA puede no reconocerlos (ver el alta).
+    $emisor = settings_get($pdo, 'emisor');
+    $environment = arca_is_environment($emisor['ambiente'] ?? null) ? (string) $emisor['ambiente'] : 'produccion';
+    $credential = arca_credentials_status($pdo, $environment);
     if ($credential === null || $credential['vencido']) {
         return [
             'estado' => 'sin_credenciales',
-            'detalle' => 'Sin verificar: no hay un certificado vigente de producción para constatar el C.A.I. en ARCA',
+            'detalle' => 'Sin verificar: no hay un certificado vigente de ' . ARCA_ENVIRONMENT_NAMES[$environment]
+                . ' para constatar el C.A.I. en ARCA',
             'mensajes' => [],
+            'ambiente' => $environment,
         ];
     }
-    $cuit = preg_replace('/\D/', '', (string) (settings_get($pdo, 'emisor')['cuit'] ?? '')) ?: $credential['cuit'];
+    $cuit = preg_replace('/\D/', '', (string) ($emisor['cuit'] ?? '')) ?: $credential['cuit'];
     $today = date('Ymd');
     try {
         $mensajes = [];
         foreach (array_unique([$from, $to]) as $number) {
-            $r = arca_cai_constatar($pdo, $config, 'produccion', $cuit, $pointOfSale, $type, $number, $today, $cai);
+            $r = arca_cai_constatar($pdo, $config, $environment, $cuit, $pointOfSale, $type, $number, $today, $cai);
             if ($r['resultado'] !== 'A') {
                 $mensajes = array_merge($mensajes, $r['errores'], $r['observaciones']);
                 $mensajes = $mensajes ?: ['ARCA no aprobó el número ' . $number];
             }
         }
     } catch (ArcaException $e) {
-        return ['estado' => 'error', 'detalle' => $e->getMessage(), 'mensajes' => []];
+        return ['estado' => 'error', 'detalle' => $e->getMessage(), 'mensajes' => [], 'ambiente' => $environment];
     }
+    $donde = $environment === 'homologacion' ? ' en ' . ARCA_ENVIRONMENT_NAMES[$environment] : '';
     if ($mensajes !== []) {
         return [
             'estado' => 'rechazado',
-            'detalle' => 'ARCA no reconoce el C.A.I. para este rango: ' . implode(' · ', array_unique($mensajes)),
+            'detalle' => 'ARCA' . $donde . ' no reconoce el C.A.I. para este rango: ' . implode(' · ', array_unique($mensajes)),
             'mensajes' => array_values(array_unique($mensajes)),
+            'ambiente' => $environment,
         ];
     }
 
-    return ['estado' => 'verificado', 'detalle' => 'Constatado con ARCA (WSCDC) para el CUIT ' . $cuit, 'mensajes' => []];
+    return ['estado' => 'verificado', 'detalle' => 'Constatado con ARCA (WSCDC)' . $donde . ' para el CUIT ' . $cuit, 'mensajes' => [],
+        'ambiente' => $environment];
 }
 
 /** ¿Es una fecha aaaa-mm-dd válida en el calendario? */
@@ -409,7 +419,13 @@ if ($method === 'POST') {
     }
 
     $v = talonario_constatar($pdo, $config, $pointOfSale, $type, $from, $to, $cai);
-    if ($v['estado'] === 'rechazado') {
+    // En testing, un rechazo de ARCA de homologación no bloquea: los C.A.I. reales solo
+    // existen en producción. Se informa y se puede cargar sin verificar para probar.
+    if ($v['estado'] === 'rechazado' && ($v['ambiente'] ?? '') === 'homologacion' && !api_bool($body['sin_verificar'] ?? false)) {
+        api_error(409, $v['detalle'] . '. Estás en testing: los C.A.I. de la imprenta solo existen en producción.'
+            . ' Podés cargarlo sin verificar para probar los remitos.', ['verificacion' => $v, 'puede_cargar_sin_verificar' => true]);
+    }
+    if ($v['estado'] === 'rechazado' && ($v['ambiente'] ?? '') !== 'homologacion') {
         audit_event($pdo, 'C.A.I. rechazado por ARCA · PV ' . str_pad((string) $pointOfSale, 5, '0', STR_PAD_LEFT), [
             'categoria' => 'cai', 'nivel' => 'error', 'detalle' => mb_substr($v['detalle'], 0, 255), 'estado' => 422,
         ]);

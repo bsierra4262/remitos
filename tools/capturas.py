@@ -13,6 +13,7 @@ Escritorio a 1440 × 900 y celular a 390 × 844, con densidad 1,5 y 3.
 Los datos son ficticios: clientes, CUIT y CAE de ejemplo.
 """
 import argparse
+import datetime
 import os
 import sys
 import tempfile
@@ -55,6 +56,13 @@ IMPORTAR = ('Razón Social,CUIT,Condición frente al IVA,Localidad\n'
 CAI = '75041234567890'
 
 
+_HOY = datetime.date.today()
+_FIN_MES_ANT = _HOY.replace(day=1) - datetime.timedelta(days=1)
+VTO_CAE = (_HOY + datetime.timedelta(days=10)).strftime('%d/%m/%Y')
+SERV_DESDE = _FIN_MES_ANT.replace(day=1).strftime('%d/%m/%Y')
+SERV_HASTA = _FIN_MES_ANT.strftime('%d/%m/%Y')
+
+
 def preparar():
     """Escenario de demostración. Devuelve los ids que usan las capturas."""
     m = base.clave_maestra()
@@ -94,25 +102,27 @@ def preparar():
 
     def comprobante(cuerpo, numero=None, cae=None):
         _, d = base.pedir('/comprobantes.php', 'POST', m, cuerpo)
+        if 'comprobante' not in d:
+            raise SystemExit(f'No se pudo crear el comprobante de ejemplo: {d}')
         cid = d['comprobante']['id']
         if numero:
             base.pedir('/comprobantes.php', 'POST', m, {'accion': 'registrar_cae', 'id': cid, 'numero': numero,
-                                                       'cae': cae, 'caeVto': '01/12/2026'})
+                                                       'cae': cae, 'caeVto': VTO_CAE})
         return cid
 
     cli = {k: CLIENTES[0][k] for k in ('razonSocial', 'cuit', 'condIVA', 'domicilio', 'localidad', 'cp')}
     ids['factura'] = comprobante({'tipo': 'factura', 'letra': 'A', 'ptoVenta': '3', 'conceptoTipo': 2, 'cliente': cli,
-                                  'items': ITEMS, 'condVenta': 'Cuenta corriente', 'servDesde': '01/11/2026',
-                                  'servHasta': '30/11/2026', 'vtoPago': '21/12/2026'}, '158', '86471092872193')
+                                  'items': ITEMS, 'condVenta': 'Cuenta corriente', 'servDesde': SERV_DESDE,
+                                  'servHasta': SERV_HASTA, 'vtoPago': VTO_CAE}, '158', '86471092872193')
     ids['factura_credito'] = comprobante({
         'tipo': 'factura', 'letra': 'A', 'ptoVenta': '3', 'conceptoTipo': 1, 'fce': True,
         'cliente': {k: CLIENTES[1][k] for k in ('razonSocial', 'cuit', 'condIVA', 'domicilio', 'localidad', 'cp')},
         'items': [{'descripcion': 'Servidores y licencias — proyecto anual', 'cantidad': '1', 'precio': '8.500.000'}],
-        'condVenta': 'Transferencia bancaria', 'vtoPago': '21/12/2026'}, '12', '86471092874771')
+        'condVenta': 'Transferencia bancaria', 'vtoPago': VTO_CAE}, '12', '86471092874771')
     ids['nota'] = comprobante({'tipo': 'nota', 'subtipo': 'credito', 'letra': 'A', 'ptoVenta': '3', 'conceptoTipo': 2,
                                'cliente': cli, 'items': [{'descripcion': 'Bonificación por demora en el servicio', 'cantidad': '1', 'precio': '120.000'}],
                                'compAsoc': {'tipo': 'Factura', 'letra': 'A', 'pv': '3', 'nro': '158'},
-                               'servDesde': '01/11/2026', 'servHasta': '30/11/2026', 'vtoPago': '21/12/2026'}, '7', '86471092872208')
+                               'servDesde': SERV_DESDE, 'servHasta': SERV_HASTA, 'vtoPago': VTO_CAE}, '7', '86471092872208')
     ids['recibo'] = comprobante({'tipo': 'recibo', 'letra': 'X', 'cliente': cli, 'monto': '1.000.000,00',
                                  'medioPago': 'Transferencia', 'concepto': 'Pago a cuenta de la Factura A 00003-00000158',
                                  'cancela': [{'id': ids['factura'], 'importe': '1.000.000,00'}]})
@@ -238,6 +248,22 @@ def capturar(salida, filtros):
         pg.fill('#keyText', '-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7…\n-----END PRIVATE KEY-----')
         foto(pg, 'carga-certificado')
         pg.evaluate('closePanels()')
+        # Consulta de lo registrado en ARCA (sin red en la captura: datos como los de homologación)
+        pg.evaluate("""() => {
+            const c = (n, f, doc, neto, iva, cae, alic, asoc) => ({ numero: n, sistema: n % 2 ? null : { id: 'x', cliente: 'LOGÍSTICA ANDINA S.R.L.', cae },
+              arca: { numero: n, fecha: f, doc_tipo: 80, doc_nro: doc, neto, iva, total: neto + iva, resultado: 'A', cae,
+                      vencimiento: '20261221', alicuotas: alic, asociados: asoc || [] } });
+            pintarConsultaArca({ ambiente: 'homologacion', tipo: 1, tipo_nombre: 'Factura A', pv: 3, ultimo: 7, desde: 4, hasta: 7, comprobantes: [
+              c(7, '20261211', '30715896302', 600000000, 126000000, '86501158121330', [{ Id: '5', Importe: '1260000.00' }]),
+              c(6, '20261211', '30500010912', 30000000, 6300000, '86501158121092', [{ Id: '5', Importe: '63000.00' }]),
+              c(5, '20261210', '30715896302', 30000000, 6300000, '86501158120931', [{ Id: '5', Importe: '63000.00' }]),
+              c(4, '20261209', '30715896302', 33240000, 6640200, '86501158120902', [{ Id: '5', Importe: '63000.00' }, { Id: '4', Importe: '3402.00' }]),
+            ] }, false);
+            $('#arcaConsMasWrap').hidden = false;
+            document.querySelector('#arcaConsCard').scrollIntoView({ block: 'start' });
+        }""")
+        pg.wait_for_timeout(400)
+        foto(pg, 'comprobantes-en-arca')
         pg.evaluate("""() => avisoServicioArca('El certificado no tiene autorizado el servicio de constatación de comprobantes (wscdc)'
             + ' en homologación. Hay que asociarlo desde el Administrador de Relaciones de ARCA (en homologación, desde WSASS).', 'homologacion')""")
         foto(pg, 'aviso-servicio-arca')

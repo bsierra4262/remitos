@@ -828,6 +828,107 @@ function arca_cae_lookup(PDO $pdo, array $config, string $environment, int $poin
     ];
 }
 
+/** Tipos de comprobante que se pueden consultar en ARCA (los que emite la aplicación). */
+const ARCA_TIPOS_CONSULTA = [
+    1 => 'Factura A', 2 => 'Nota de débito A', 3 => 'Nota de crédito A',
+    6 => 'Factura B', 7 => 'Nota de débito B', 8 => 'Nota de crédito B',
+    201 => 'Factura de Crédito MiPyME A', 202 => 'Nota de débito MiPyME A', 203 => 'Nota de crédito MiPyME A',
+    206 => 'Factura de Crédito MiPyME B', 207 => 'Nota de débito MiPyME B', 208 => 'Nota de crédito MiPyME B',
+];
+
+/** Comprobantes que se traen como máximo en una consulta (uno por pedido a ARCA). */
+const ARCA_CONSULTA_MAX = 20;
+
+/**
+ * Datos de un comprobante según la respuesta de FECompConsultar (ResultGet), o null si
+ * ARCA no lo tiene. Se leen solo los hijos directos de ResultGet: los comprobantes
+ * asociados repiten nombres como CbteFch o PtoVta.
+ *
+ * @return array<string, mixed>|null
+ */
+function arca_comprobante_desde_xml(DOMDocument $doc): ?array
+{
+    $result = $doc->getElementsByTagNameNS(ARCA_WSFE_NS, 'ResultGet')->item(0);
+    if ($result === null) {
+        return null;
+    }
+    $top = [];
+    foreach ($result->childNodes as $node) {
+        if ($node instanceof DOMElement) {
+            $top[$node->localName] = $node;
+        }
+    }
+    $get = static fn (string $name): string => isset($top[$name]) ? trim((string) $top[$name]->textContent) : '';
+    $children = static function (string $container, string $item, array $fields) use ($top): array {
+        $out = [];
+        if (!isset($top[$container])) {
+            return $out;
+        }
+        foreach ($top[$container]->getElementsByTagNameNS(ARCA_WSFE_NS, $item) as $entry) {
+            $row = [];
+            foreach ($fields as $field) {
+                $row[$field] = trim((string) $entry->getElementsByTagNameNS(ARCA_WSFE_NS, $field)->item(0)?->textContent);
+            }
+            $out[] = $row;
+        }
+
+        return $out;
+    };
+    if ($get('CodAutorizacion') === '') {
+        return null;
+    }
+    $cents = static fn (string $v): int => (int) round((float) $v * 100);
+
+    return [
+        'numero' => (int) $get('CbteDesde'),
+        'fecha' => $get('CbteFch'),
+        'concepto' => (int) $get('Concepto'),
+        'doc_tipo' => (int) $get('DocTipo'),
+        'doc_nro' => $get('DocNro'),
+        'neto' => $cents($get('ImpNeto')),
+        'iva' => $cents($get('ImpIVA')),
+        'total' => $cents($get('ImpTotal')),
+        'moneda' => $get('MonId'),
+        'resultado' => $get('Resultado'),
+        'tipo_autorizacion' => $get('EmisionTipo'),
+        'cae' => $get('CodAutorizacion'),
+        'vencimiento' => $get('FchVto'),
+        'procesado' => $get('FchProceso'),
+        'asociados' => $children('CbtesAsoc', 'CbteAsoc', ['Tipo', 'PtoVta', 'Nro']),
+        'alicuotas' => $children('Iva', 'AlicIva', ['Id', 'BaseImp', 'Importe']),
+        'opcionales' => $children('Opcionales', 'Opcional', ['Id', 'Valor']),
+    ];
+}
+
+/**
+ * Consulta en ARCA un comprobante emitido (FECompConsultar), con todos sus datos. Es la
+ * forma de ver lo emitido en homologación: «Mis Comprobantes» de ARCA solo muestra producción.
+ *
+ * @return array<string, mixed>|null
+ */
+function arca_comprobante_consultar(PDO $pdo, array $config, string $environment, int $pointOfSale, int $cbteTipo, int $number): ?array
+{
+    $doc = arca_wsfe(
+        $environment,
+        'FECompConsultar',
+        arca_wsfe_auth(arca_ticket($pdo, $config, $environment)) . '<ar:FeCompConsReq><ar:CbteTipo>' . $cbteTipo . '</ar:CbteTipo>'
+            . '<ar:CbteNro>' . $number . '</ar:CbteNro><ar:PtoVta>' . $pointOfSale . '</ar:PtoVta></ar:FeCompConsReq>'
+    );
+    $found = arca_comprobante_desde_xml($doc);
+    if ($found === null) {
+        // 602: no existe el comprobante. Cualquier otro error se informa.
+        $codes = [];
+        foreach ($doc->getElementsByTagNameNS(ARCA_WSFE_NS, 'Err') as $err) {
+            $codes[] = trim((string) $err->getElementsByTagNameNS(ARCA_WSFE_NS, 'Code')->item(0)?->textContent);
+        }
+        if (array_diff($codes, ['602'])) {
+            arca_wsfe_assert($doc);
+        }
+    }
+
+    return $found;
+}
+
 /* ------------------- WSFECRED · Factura de Crédito Electrónica MiPyME ------------------- */
 
 const ARCA_WSFECRED_URL = [

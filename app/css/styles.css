@@ -2008,6 +2008,23 @@ body.es-admin .solo-operador {
   color: var(--primary);
   box-shadow: inset 0 0 0 1px var(--primary-100);
 }
+.cfg-grid.arca-cons {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: end;
+}
+.arca-cons-btn .btn {
+  white-space: nowrap;
+}
+.arca-cons-resumen {
+  margin: 14px 0 10px;
+  font-size: 13.5px;
+}
+#arcaConsResultado .cli-tabla-wrap {
+  box-shadow: none;
+}
+#arcaConsResultado .acc small {
+  margin-top: 4px;
+}
 .cli-tabla-wrap {
   background: var(--surface);
   border: 1px solid var(--line);
@@ -3283,4 +3300,13 @@ body.es-admin .solo-operador {
 }
 .saved-total b {
   color: var(--ink);
+}
+@media (max-width: 760px) {
+  .cfg-grid.arca-cons {
+    grid-template-columns: 1fr 1fr;
+  }
+  .cfg-grid.arca-cons .field:first-child,
+  .arca-cons-btn {
+    grid-column: 1 / -1;
+  }
 }

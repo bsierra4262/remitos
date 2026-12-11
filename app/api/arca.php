@@ -9,6 +9,9 @@
  *   POST   arca.php {accion: 'cargar', ambiente, certificado, clave, frase?}
  *                                                         (admin) Valida y guarda cifrado.
  *   POST   arca.php {accion: 'probar', ambiente}          (crear) Verifica servidores y acceso.
+ *   POST   arca.php {accion: 'consultar', ambiente, tipo, pv?, cantidad?, hasta?}
+ *                                                         (leer)  Comprobantes registrados en ARCA
+ *                                                         (FECompUltimoAutorizado + FECompConsultar).
  *   POST   arca.php {accion: 'quitar', ambiente}          (admin) Elimina las credenciales.
  *   DELETE arca.php?ambiente=…                            (clave maestra) Ídem, para integraciones.
  *
@@ -147,6 +150,68 @@ if ($method === 'POST' && ($body['accion'] ?? '') !== 'quitar') {
             'servicios' => $services,
             'aviso' => $warning,
             'ticket_vence' => $ticket['expira'],
+        ]);
+    }
+
+    /* Comprobantes registrados en ARCA: el último autorizado y los anteriores, uno por uno. */
+    if ($action === 'consultar') {
+        auth_require($pdo, $config, 'leer', 'arca');
+        $environment = arca_environment_param($body['ambiente'] ?? null);
+        $credential = arca_credentials_status($pdo, $environment);
+        if ($credential === null || $credential['vencido']) {
+            api_error(409, 'No hay un certificado vigente de ARCA para ' . ARCA_ENVIRONMENT_NAMES[$environment], ['sin_credenciales' => true]);
+        }
+        $cbteTipo = (int) ($body['tipo'] ?? 0);
+        if (!isset(ARCA_TIPOS_CONSULTA[$cbteTipo])) {
+            api_error(400, 'Tipo de comprobante inválido');
+        }
+        $pointOfSale = (int) ($body['pv'] ?? 0) ?: (int) (settings_get($pdo, 'emisor')['ptoVenta'] ?? 0);
+        if ($pointOfSale < 1 || $pointOfSale > 99998) {
+            api_error(400, 'Punto de venta inválido (1 a 99998)');
+        }
+        $count = max(1, min(ARCA_CONSULTA_MAX, (int) ($body['cantidad'] ?? 10)));
+        @set_time_limit(150);
+
+        try {
+            $last = arca_last_authorized($pdo, $config, $environment, $pointOfSale, $cbteTipo);
+            $to = (int) ($body['hasta'] ?? 0);
+            $to = $to >= 1 ? min($to, $last) : $last;
+            $from = max(1, $to - $count + 1);
+            $found = [];
+            for ($n = $to; $n >= $from && $to > 0; $n--) {
+                $found[$n] = arca_comprobante_consultar($pdo, $config, $environment, $pointOfSale, $cbteTipo, $n);
+            }
+        } catch (ArcaException $e) {
+            api_error(502, $e->getMessage());
+        }
+
+        // Qué comprobante del sistema corresponde a cada número (mismo tipo, punto de venta y ambiente).
+        $inSystem = [];
+        if ($found) {
+            $st = $pdo->prepare(
+                'SELECT id, numero_int, cliente, estado, cae FROM comprobantes
+                  WHERE cbte_tipo = ? AND pto_vta = ? AND ambiente = ? AND numero_int BETWEEN ? AND ?'
+            );
+            $st->execute([$cbteTipo, str_pad((string) $pointOfSale, 5, '0', STR_PAD_LEFT), $environment, $from, $to]);
+            foreach ($st->fetchAll() as $row) {
+                $inSystem[(int) $row['numero_int']] = ['id' => $row['id'], 'cliente' => (string) $row['cliente'], 'estado' => $row['estado'],
+                    'cae' => (string) $row['cae']];
+            }
+        }
+        $out = [];
+        foreach ($found as $n => $c) {
+            $out[] = ['numero' => $n, 'arca' => $c, 'sistema' => $inSystem[$n] ?? null];
+        }
+        api_respond(200, [
+            'ok' => true,
+            'ambiente' => $environment,
+            'tipo' => $cbteTipo,
+            'tipo_nombre' => ARCA_TIPOS_CONSULTA[$cbteTipo],
+            'pv' => $pointOfSale,
+            'ultimo' => $last,
+            'desde' => $from,
+            'hasta' => $to,
+            'comprobantes' => $out,
         ]);
     }
 

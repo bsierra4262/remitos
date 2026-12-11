@@ -1652,6 +1652,7 @@ function renderConfig() {
   $('#apiCbu').value = e.cbu || '';
   $('#apiTransf').value = e.transferencia || 'SCA';
   $('#apiFceDatos').hidden = !e.mipyme;
+  if (!$('#arcaConsPv').value) $('#arcaConsPv').value = String(parseInt(e.ptoVenta, 10) || '');
   const admin = esAdmin();
   ['#apiAmbiente', '#apiCuit', '#apiPv', '#remPvCfg', '#apiEnabled', '#apiMipyme', '#apiCbu', '#apiTransf'].forEach(
     id => ($(id).disabled = !admin)
@@ -1964,6 +1965,109 @@ async function probarConexionArca() {
     renderCertificado();
   }
 }
+/* ------------------------- Comprobantes registrados en ARCA ------------------------- */
+const ARCA_DOC_TIPOS = { 80: 'CUIT', 86: 'CUIL', 96: 'DNI', 99: 'Sin identificar' };
+const ARCA_ALICUOTAS = { 3: '0%', 4: '10,5%', 5: '21%', 6: '27%', 8: '5%', 9: '2,5%' };
+const fmtFechaArca = s =>
+  /^\d{8}$/.test(s || '') ? s.slice(6, 8) + '/' + s.slice(4, 6) + '/' + s.slice(0, 4) : s || '—';
+let arcaConsHasta = 0;
+
+/** Consulta en ARCA el último autorizado y los anteriores (o, con «anteriores», la página siguiente). */
+async function consultarArca(anteriores = false) {
+  const ambiente = $('#apiAmbiente').value;
+  const pvInput = $('#arcaConsPv');
+  const pv = parseInt(pvInput.value, 10) || 0;
+  if (pv < 1 || pv > 99998) {
+    controles.marcarError(pvInput, 'Punto de venta de 1 a 99998');
+    return controles.enfocar(pvInput);
+  }
+  const btn = anteriores ? $('#arcaConsMas') : $('#arcaConsBuscar');
+  const texto = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = 'Consultando ARCA…';
+  ocultar('#arcaConsAlert');
+  try {
+    const j = await api('arca.php', {
+      method: 'POST',
+      body: {
+        accion: 'consultar',
+        ambiente,
+        tipo: +$('#arcaConsTipo').value,
+        pv,
+        cantidad: +$('#arcaConsCant').value,
+        hasta: anteriores ? arcaConsHasta : 0,
+      },
+    });
+    arcaConsHasta = j.desde - 1;
+    $('#arcaConsMasWrap').hidden = arcaConsHasta < 1;
+    pintarConsultaArca(j, anteriores);
+  } catch (e) {
+    if (!anteriores) $('#arcaConsResultado').innerHTML = '';
+    $('#arcaConsMasWrap').hidden = true;
+    avisoCert('err', 'ARCA no respondió la consulta', ' ' + esc(e.message), '#arcaConsAlert');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = texto;
+  }
+}
+
+function pintarConsultaArca(j, agregar) {
+  const cont = $('#arcaConsResultado');
+  const titulo = `${esc(j.tipo_nombre)} · punto de venta ${esc(String(j.pv).padStart(5, '0'))} · ${esc(ambienteNombre(j.ambiente))}`;
+  if (!j.ultimo) {
+    cont.innerHTML = `<p class="hint">${titulo}: ARCA no tiene comprobantes autorizados de este tipo.</p>`;
+    return;
+  }
+  const filas = j.comprobantes
+    .map(({ numero, arca: a, sistema: s }) => {
+      const nro = String(j.pv).padStart(5, '0') + '-' + String(numero).padStart(8, '0');
+      if (!a)
+        return `<tr><td data-label="Número" class="mono">${esc(nro)}</td><td colspan="5" data-label="ARCA">No figura en ARCA</td></tr>`;
+      const iva = (a.alicuotas || [])
+        .map(x => `IVA ${esc(ARCA_ALICUOTAS[x.Id] || x.Id)}: ${esc(fmtImporte(Math.round(+x.Importe * 100)))}`)
+        .join(' · ');
+      const asoc = (a.asociados || [])
+        .map(x => `asociado tipo ${esc(x.Tipo)} ${esc(x.PtoVta)}-${esc(x.Nro)}`)
+        .join(' · ');
+      const receptor =
+        a.doc_tipo === 99
+          ? 'Consumidor final sin identificar'
+          : `${esc(ARCA_DOC_TIPOS[a.doc_tipo] || 'Doc. ' + a.doc_tipo)} ${esc(a.doc_tipo === 80 || a.doc_tipo === 86 ? fmtCuit(a.doc_nro) : a.doc_nro)}`;
+      const enSistema = s
+        ? `<button class="btn sm soft" type="button" data-comp="${esc(s.id)}">Abrir</button><small>${esc(s.cliente || '')}${s.cae && s.cae !== a.cae ? ' · <b>CAE distinto</b>' : ''}</small>`
+        : '<small>No figura en el sistema</small>';
+      return `<tr>
+        <td data-label="Número" class="mono">${esc(nro)}<small>${esc(fmtFechaArca(a.fecha))}</small></td>
+        <td data-label="Receptor">${receptor}${asoc ? `<small>${asoc}</small>` : ''}</td>
+        <td data-label="Total" class="mono">$ ${esc(fmtImporte(a.total))}<small>${iva || 'Neto $ ' + esc(fmtImporte(a.neto))}</small></td>
+        <td data-label="CAE" class="mono">${esc(a.cae)}<small>vence ${esc(fmtFechaArca(a.vencimiento))}</small></td>
+        <td data-label="Resultado">${a.resultado === 'A' ? 'Aprobado' : esc(a.resultado || '—')}</td>
+        <td data-label="En el sistema" class="acc">${enSistema}</td></tr>`;
+    })
+    .join('');
+  const tabla = cont.querySelector('tbody');
+  if (agregar && tabla) {
+    tabla.insertAdjacentHTML('beforeend', filas);
+    return;
+  }
+  cont.innerHTML = `<p class="arca-cons-resumen"><b>${titulo}</b> · último número autorizado: <b>${esc(String(j.ultimo))}</b></p>
+    <div class="cli-tabla-wrap"><table class="cli-tabla compacta">
+      <thead><tr><th>Número</th><th>Receptor</th><th>Total</th><th>CAE</th><th>Resultado</th><th class="acc">En el sistema</th></tr></thead>
+      <tbody>${filas}</tbody></table></div>`;
+}
+
+function wireConsultaArca() {
+  $('#arcaConsForm').addEventListener('submit', e => {
+    e.preventDefault();
+    consultarArca(false);
+  });
+  $('#arcaConsMas').addEventListener('click', () => consultarArca(true));
+  $('#arcaConsResultado').addEventListener('click', e => {
+    const b = e.target.closest('[data-comp]');
+    if (b) abrirComprobante(b.dataset.comp);
+  });
+}
+
 async function quitarCertificado() {
   const ambiente = $('#apiAmbiente').value;
   const ok = await confirmar({
@@ -2095,6 +2199,7 @@ function wireConfig() {
   });
   $('#certUpload').addEventListener('click', abrirCargaCert);
   $('#certTest').addEventListener('click', probarConexionArca);
+  wireConsultaArca();
   $('#certDelete').addEventListener('click', quitarCertificado);
   $('#certForm').addEventListener('submit', enviarCertificado);
   ['#certFile', '#keyFile'].forEach(id => $(id).addEventListener('change', e => nombreArchivo(e.target)));

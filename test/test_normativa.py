@@ -70,7 +70,7 @@ def anexo_v_obligatorio():
             _sql("DELETE FROM remitos WHERE cliente IN ('INCOMPLETO', 'CONSUMIDOR')")
 
 
-@caso("Sin certificado de producción el talonario solo se carga aceptando que quede «sin constatar», y se informa")
+@caso("Sin certificado del ambiente configurado el talonario solo se carga aceptando que quede «sin constatar», y se informa")
 def talonario_sin_constatar():
     m = clave_maestra()
     pv = random.randint(400, 499)
@@ -83,7 +83,8 @@ def talonario_sin_constatar():
         t = next(x for x in lista["talonarios"] if x["id"] == d.get("id"))
         ok = (s0 == 409 and d0.get("puede_cargar_sin_verificar") is True
               and s == 201 and v.get("estado") == "sin_credenciales" and d2.get("verificacion", {}).get("estado") == "sin_credenciales"
-              and t["verificado_arca"] is None and "producción" in (t["verificacion"] or ""))
+              and t["verificado_arca"] is None and v.get("ambiente") in ("homologacion", "produccion")
+              and "no hay un certificado vigente de" in (t["verificacion"] or ""))
         return ok, f"sin aceptar={s0} alta={s} {v} verificar={s2} talonario={t.get('verificacion')}"
     finally:
         _borrar_talonario(d.get("id"))
