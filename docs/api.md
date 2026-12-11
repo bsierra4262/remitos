@@ -272,7 +272,7 @@ Remitos, comprobantes y clientes en JSON, para la copia descargable de la aplica
 | `POST talonarios.php` `{id, activa}` | Activar o desactivar | admin |
 | `DELETE talonarios.php?id={id}` | Elimina un talonario cargado por error y nunca usado. Uno que ya autorizó remitos es respaldo de esos comprobantes: se desactiva (`409`) | admin |
 
-**Constatación (WSCDC).** ARCA no ofrece un servicio para pedir el C.A.I., pero sí para constatarlo. Al dar de alta un talonario, el servidor llama a `ComprobanteConstatar` en modo `CAI` con el primer y el último número del rango, el CUIT del emisor, el punto de venta, el tipo y la fecha del día, usando el certificado de **producción** (los C.A.I. reales solo existen ahí) con el servicio `wscdc` asociado. La respuesta incluye `verificacion.estado`:
+**Constatación (WSCDC).** ARCA no ofrece un servicio para pedir el C.A.I., pero sí para constatarlo. Al dar de alta un talonario, el servidor llama a `ComprobanteConstatar` en modo `CAI` con el primer y el último número del rango, el CUIT del emisor (`CuitEmisor`; la consulta se autentica con el CUIT del certificado, sin delegación), el punto de venta, el tipo y la fecha del día, usando el certificado de **producción** (los C.A.I. reales solo existen ahí) con el servicio `wscdc` asociado. La respuesta incluye `verificacion.estado`:
 
 | `estado` | Resultado |
 |---|---|

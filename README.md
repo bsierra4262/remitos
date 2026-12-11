@@ -234,7 +234,7 @@ flowchart LR
 | **WSCDC · ComprobanteConstatar** | Constata cada talonario de C.A.I. (CUIT, punto de venta, tipo, rango y vigencia) al cargarlo |
 | **C.A.I.** | ARCA no ofrece web service para solicitarlo: se tramita con Clave Fiscal y se carga en el panel una vez por rango |
 
-Todos los servicios se invocan en nombre del CUIT de la empresa (`Auth.Cuit`): el certificado puede ser de la empresa o de un representante con los servicios delegados. Ambientes de **homologación** y **producción**, cada uno con su propio certificado. El instructivo paso a paso para obtener el certificado está en [`app/docs/guia-credenciales-arca.pdf`](app/docs/guia-credenciales-arca.pdf) y la referencia de la API en [`docs/api.md`](docs/api.md).
+La emisión se invoca en nombre del CUIT de la empresa (`Auth.Cuit` de WSFEv1): el certificado puede ser de la empresa o de un representante con el servicio delegado. La constatación (WSCDC) y la consulta de obligados a recibir Factura de Crédito (WSFECRED) no son en nombre de nadie y usan el CUIT del certificado, así que no requieren delegación. Ambientes de **homologación** y **producción**, cada uno con su propio certificado. El instructivo paso a paso para obtener el certificado está en [`app/docs/guia-credenciales-arca.pdf`](app/docs/guia-credenciales-arca.pdf) y la referencia de la API en [`docs/api.md`](docs/api.md).
 
 ## Arquitectura
 
@@ -315,7 +315,7 @@ Aplicación de **una sola página** en HTML, CSS y JavaScript sin frameworks, co
 
 **Credenciales de ARCA**
 - El certificado y la clave privada **nunca se guardan en el navegador**: los carga un administrador que confirmó su identidad con Google en los últimos 15 minutos, y se envían una sola vez al servidor por **HTTPS obligatorio**.
-- El servidor valida que sean PEM correctos, que la clave sea RSA de 2048 bits o más y corresponda al certificado, y que esté vigente. El certificado puede ser del emisor o de un representante con los servicios delegados: la relación la confirma «Probar conexión» (los pedidos van siempre a nombre del CUIT del emisor, `Auth.Cuit`).
+- El servidor valida que sean PEM correctos, que la clave sea RSA de 2048 bits o más y corresponda al certificado, y que esté vigente. El certificado puede ser del emisor o de un representante con los servicios delegados: la relación la confirma «Probar conexión» (la emisión va siempre a nombre del CUIT del emisor, `Auth.Cuit`).
 - Se almacenan **cifrados con AES-256-GCM**. La clave de cifrado vive solo en `config.php` (fuera del repositorio y de la base) y se deriva una subclave por propósito con **HKDF-SHA256**. Cada valor queda ligado a su ambiente y su campo como dato autenticado: un valor copiado a otra fila no se descifra.
 - Los tickets de WSAA también se guardan cifrados y se piden de a uno (bloqueo). La firma se hace en el servidor: los archivos temporales solo contienen el pedido y la firma, con permisos `0600`, y se eliminan siempre.
 - El XML de ARCA se interpreta sin acceso a red ni entidades externas; los errores de ARCA o de la conexión se informan de forma genérica.

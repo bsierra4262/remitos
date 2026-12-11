@@ -313,8 +313,10 @@ function arca_ticket(PDO $pdo, array $config, string $environment, string $servi
 /**
  * CUIT representado: el del emisor configurado en los ajustes. El certificado puede ser
  * del propio emisor o de un representante (persona) a quien la empresa le delegó el
- * servicio desde el Administrador de Relaciones de ARCA; en los dos casos los web
- * services se invocan en nombre del emisor (Auth.Cuit de WSFEv1 y WSCDC). Si no hay un
+ * servicio desde el Administrador de Relaciones de ARCA; en los dos casos la emisión se
+ * invoca en nombre del emisor (Auth.Cuit de WSFEv1). La constatación (WSCDC) y la consulta
+ * de obligados a recibir Factura de Crédito no son en nombre de nadie: usan la CUIT del
+ * certificado. Si no hay un
  * emisor configurado, se usa el CUIT del certificado.
  */
 function arca_represented_cuit(PDO $pdo, string $certificateCuit): string
@@ -559,7 +561,12 @@ function arca_fault_message(string $code, string $message): string
         }
     }
 
-    return 'ARCA rechazó el pedido' . ($code !== '' ? ' (' . preg_replace('/[^\w.:-]/', '', $code) . ')' : '') . '.';
+    // El motivo que informa ARCA (p. ej. «[common_003] La CUIT … no se encuentra habilitado»),
+    // sin marcas ni saltos de línea, para que quien lo lea sepa qué corregir.
+    $reason = mb_substr(trim((string) preg_replace('/\s+/', ' ', strip_tags($message))), 0, 300);
+
+    return 'ARCA rechazó el pedido' . ($reason !== '' ? ': ' . $reason
+        : ($code !== '' ? ' (' . preg_replace('/[^\w.:-]/', '', $code) . ')' : '')) . '.';
 }
 
 /** Ejecuta una operación de WSFEv1. */
@@ -845,7 +852,9 @@ function arca_fce_obligado(PDO $pdo, array $config, string $environment, string 
         . '<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/" xmlns:fec="' . ARCA_WSFECRED_NS . '">'
         . '<soap:Body><fec:consultarMontoObligadoRecepcionRequest>'
         . '<authRequest><token>' . $x($ticket['token']) . '</token><sign>' . $x($ticket['sign']) . '</sign>'
-        . '<cuitRepresentada>' . $x($ticket['cuit_representado'] ?? $ticket['cuit']) . '</cuitRepresentada></authRequest>'
+        // La consulta del listado de obligados es pública: se hace con la CUIT del certificado,
+        // sin requerir que el emisor le haya delegado el servicio (common_003).
+        . '<cuitRepresentada>' . $x($ticket['cuit']) . '</cuitRepresentada></authRequest>'
         . '<cuitConsultada>' . $x($cuitReceptor) . '</cuitConsultada><fechaEmision>' . $x($dateIso) . '</fechaEmision>'
         . '</fec:consultarMontoObligadoRecepcionRequest></soap:Body></soap:Envelope>';
     $doc = arca_soap(ARCA_WSFECRED_URL[$environment], $envelope, ARCA_WSFECRED_NS . 'consultarMontoObligadoRecepcion');
@@ -874,6 +883,10 @@ const ARCA_WSCDC_NS = 'http://servicios1.afip.gob.ar/wscdc/';
 /**
  * Pedido de ComprobanteConstatar para un comprobante con C.A.I. Los remitos no tienen
  * importe: se informa en cero, como indica el manual de WSCDC (validación 110).
+ *
+ * Constatar no es una operación en nombre del emisor (cualquiera puede constatar un
+ * comprobante): Auth.Cuit es la CUIT del certificado, y el emisor va en CuitEmisor. Con
+ * la CUIT del emisor, ARCA exige que le haya delegado el servicio (error 600).
  */
 function arca_constatar_request(array $ticket, string $cuitEmisor, int $pointOfSale, int $cbteTipo, int $number, string $dateYmd, string $cai): string
 {
@@ -883,7 +896,7 @@ function arca_constatar_request(array $ticket, string $cuitEmisor, int $pointOfS
         . '<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/" xmlns:wsf="' . ARCA_WSCDC_NS . '">'
         . '<soap:Body><wsf:ComprobanteConstatar>'
         . '<wsf:Auth><wsf:Token>' . $x($ticket['token']) . '</wsf:Token><wsf:Sign>' . $x($ticket['sign']) . '</wsf:Sign>'
-        . '<wsf:Cuit>' . $x($ticket['cuit_representado'] ?? $ticket['cuit']) . '</wsf:Cuit></wsf:Auth>'
+        . '<wsf:Cuit>' . $x($ticket['cuit']) . '</wsf:Cuit></wsf:Auth>'
         . '<wsf:CmpReq><wsf:CbteModo>CAI</wsf:CbteModo><wsf:CuitEmisor>' . $x($cuitEmisor) . '</wsf:CuitEmisor>'
         . '<wsf:PtoVta>' . $pointOfSale . '</wsf:PtoVta><wsf:CbteTipo>' . $cbteTipo . '</wsf:CbteTipo>'
         . '<wsf:CbteNro>' . $number . '</wsf:CbteNro><wsf:CbteFch>' . $x($dateYmd) . '</wsf:CbteFch>'

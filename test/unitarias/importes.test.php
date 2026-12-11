@@ -113,6 +113,24 @@ verificar(arca_xml('<!DOCTYPE x [<!ENTITY e SYSTEM "file:///etc/passwd">]><x>&e;
 $pedido = arca_constatar_request(['token' => 'T', 'sign' => 'S', 'cuit' => '30711409757'], '30711409757', 1, 91, 25, '20261105', '75041234567890');
 verificar(str_contains($pedido, '<wsf:CbteModo>CAI</wsf:CbteModo>') && str_contains($pedido, '<wsf:CbteTipo>91</wsf:CbteTipo>')
     && str_contains($pedido, '<wsf:ImpTotal>0</wsf:ImpTotal>') && str_contains($pedido, 'xmlns:wsf="http://servicios1.afip.gob.ar/wscdc/"'), 'pedido WSCDC');
+// Constatar no es en nombre del emisor: Auth.Cuit es la CUIT del certificado (sin delegación, error 600).
+$pedido = arca_constatar_request(
+    ['token' => 'T', 'sign' => 'S', 'cuit' => '20123456786', 'cuit_representado' => '30711409757'],
+    '30711409757',
+    1,
+    91,
+    25,
+    '20261105',
+    '75041234567890'
+);
+verificar(
+    str_contains($pedido, '<wsf:Cuit>20123456786</wsf:Cuit>') && str_contains($pedido, '<wsf:CuitEmisor>30711409757</wsf:CuitEmisor>'),
+    'WSCDC: Auth con la CUIT del certificado y el emisor en CuitEmisor'
+);
+// Una falla SOAP muestra el motivo de ARCA, no solo el código.
+$falla = arca_fault_message('ns3: Receiver', '[common_003] La CUIT del usuario representado 30711409757 no se encuentra habilitado');
+verificar(str_contains($falla, '[common_003] La CUIT del usuario representado') && !str_contains($falla, '(ns3'), 'falla SOAP con el motivo de ARCA');
+verificar(str_contains(arca_fault_message('cms.cert.expired', ''), 'vencido'), 'falla conocida de WSAA traducida');
 $respuesta = arca_xml('<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body>'
     . '<ComprobanteConstatarResponse xmlns="http://servicios1.afip.gob.ar/wscdc/"><ComprobanteConstatarResult>'
     . '<CmpResp><CbteModo>CAI</CbteModo></CmpResp><Resultado>R</Resultado><Observaciones><Obs><Code>108</Code>'
